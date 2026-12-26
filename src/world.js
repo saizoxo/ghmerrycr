@@ -230,11 +230,12 @@ export function createWorld(canvas, handlers = {}) {
   camera.position.set(0, 1.0, 27);
   scene.fog = new THREE.Fog(0xffd9e8, 7, 24);
 
-  const composer = new EffectComposer(renderer, new RenderPass(scene, camera));
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.55, 0.85);
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.6, 0.9);
+  bloomPass.enabled = !coarse;
   composer.addPass(bloomPass);
-  const outputPass = new OutputPass();
-  composer.addPass(outputPass);
+  composer.addPass(new OutputPass());
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -451,8 +452,8 @@ export function createWorld(canvas, handlers = {}) {
   snowRim.receiveShadow = true;
   orbit.add(snowRim);
 
-  const groundRings = 64;
-  const groundSegs = 192;
+  const groundRings = coarse ? 28 : 44;
+  const groundSegs = coarse ? 72 : 120;
   const groundRadius = 4.56;
   const groundPositions = [0, groundHeight(0, 0), 0];
   const groundIndices = [];
@@ -491,7 +492,7 @@ export function createWorld(canvas, handlers = {}) {
   ground.receiveShadow = true;
   orbit.add(ground);
 
-  const foliageCount = 220;
+  const foliageCount = coarse ? 60 : 140;
   const foliageGeo = new THREE.BoxGeometry(0.07, 0.14, 0.025);
   const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 0.9, metalness: 0 });
   const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, foliageCount);
@@ -510,7 +511,7 @@ export function createWorld(canvas, handlers = {}) {
   }
   orbit.add(foliage);
 
-  const flowerCount = 140;
+  const flowerCount = coarse ? 40 : 90;
   const flowerGeo = new THREE.SphereGeometry(0.09, 6, 5);
   const flowerMat = new THREE.MeshStandardMaterial({ color: 0xff7fb2, roughness: 0.8, metalness: 0 });
   const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
@@ -540,7 +541,7 @@ export function createWorld(canvas, handlers = {}) {
   makeMesh(castle, new THREE.BoxGeometry(0.3, 0.1, 0.3), M.stone, 0, 0.14, 0.2);
   orbit.add(castle);
 
-  const rockCount = 36;
+  const rockCount = coarse ? 12 : 24;
   const rockGeo = new THREE.DodecahedronGeometry(0.2, 0);
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x8b8578, roughness: 0.95, metalness: 0 });
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
@@ -1500,7 +1501,7 @@ export function createWorld(canvas, handlers = {}) {
   ITEM_IDS.forEach((id) => mergeRigidMeshes(items[id].root));
   mergeRigidMeshes(orbit, new Set([...ITEM_IDS.map((id) => items[id].root), foxHead, foxTail, glassShell, glassRim]));
 
-  const snowCount = coarse ? 340 : 600;
+  const snowCount = coarse ? 180 : 360;
   const snowPositions = new Float32Array(snowCount * 3);
   const snowMin = new Float32Array(snowCount);
   const snowMax = new Float32Array(snowCount);
@@ -2138,7 +2139,7 @@ export function createWorld(canvas, handlers = {}) {
   function onResize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap) * qualityScale);
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     camera.aspect = w / h;
@@ -2530,8 +2531,8 @@ export function createWorld(canvas, handlers = {}) {
         p.mat.opacity = 0.0001;
       });
       updateTreeColors(elapsed, 1, 0.3);
-      renderer.clear();
-      composer.render();
+      if (bloomPass.enabled) composer.render();
+      else renderer.render(scene, camera);
       copy = document.createElement('canvas');
       copy.width = w;
       copy.height = h;
@@ -2550,7 +2551,8 @@ export function createWorld(canvas, handlers = {}) {
       root.position.copy(prevRootPos);
       root.rotation.copy(prevRootRot);
       orbit.rotation.y = prevOrbit;
-      composer.render();
+      if (bloomPass.enabled) composer.render();
+      else renderer.render(scene, camera);
     }
     return copy;
   }
@@ -2596,17 +2598,18 @@ export function createWorld(canvas, handlers = {}) {
     const frameDt = lastFrameAt ? frameNow - lastFrameAt : 0.016;
     lastFrameAt = frameNow;
     frameTimes.push(frameDt);
-    if (frameTimes.length > 12) frameTimes.shift();
+    if (frameTimes.length > 20) frameTimes.shift();
     const avgFrame = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
-    if (avgFrame > 0.016) {
-      qualityScale = Math.max(0.55, qualityScale * 0.97);
-    } else if (avgFrame < 0.013) {
-      qualityScale = Math.min(1, qualityScale * 1.02);
+    if (avgFrame > 0.02) {
+      qualityScale = Math.max(0.5, qualityScale * 0.96);
+    } else if (avgFrame < 0.014) {
+      qualityScale = Math.min(1, qualityScale * 1.01);
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap) * qualityScale);
-    const shadowBase = coarse ? 1024 : 1280;
+    const shadowBase = coarse ? 768 : 1024;
     const shadowSize = Math.max(256, Math.round(shadowBase * qualityScale));
-    moon.shadow.mapSize.set(shadowSize, shadowSize);
+    if (moon.shadow.mapSize.x !== shadowSize) moon.shadow.mapSize.set(shadowSize, shadowSize);
+    bloomPass.enabled = !coarse && qualityScale > 0.72;
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
     updateOrbit(dt);
@@ -2615,14 +2618,16 @@ export function createWorld(canvas, handlers = {}) {
     updateScene(dt, elapsed);
     updateShowcase(dt);
     updateBursts(dt);
-    composer.render();
+    if (bloomPass.enabled) composer.render();
+    else renderer.render(scene, camera);
   }
 
   onResize();
   refreshTarget(true);
   updateView(0.016);
   updateScene(0.016, 0);
-  composer.render();
+  if (bloomPass.enabled) composer.render();
+  else renderer.render(scene, camera);
   syncCursor();
   clock.start();
   frame();
